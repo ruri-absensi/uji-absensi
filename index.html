@@ -1,114 +1,180 @@
-<!doctype html><html><head><meta charset="utf-8">
+<!doctype html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Uji Absensi</title>
+<title>Absensi (Percobaan)</title>
 <style>
   body{font-family:Arial,sans-serif;margin:0;background:#f2f4f7;color:#222}
   header{background:#1F4E78;color:#fff;padding:16px;font-size:18px;font-weight:bold}
   .kotak{background:#fff;margin:12px;padding:14px;border-radius:10px}
   h3{margin:0 0 8px;font-size:15px}
-  button,.tombol{display:block;box-sizing:border-box;width:100%;padding:13px;border:0;border-radius:8px;background:#2f6fbd;color:#fff;font-size:15px;text-align:center;margin-top:10px}
+  button{display:block;width:100%;box-sizing:border-box;padding:13px;border:0;border-radius:8px;background:#2f6fbd;color:#fff;font-size:15px;margin-top:10px}
+  button.abu{background:#8a93a0}button:disabled{opacity:.5}
+  input,textarea{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #bbc;border-radius:8px;margin-top:8px}
+  #pilihan{display:flex;flex-wrap:wrap;gap:8px}
+  #pilihan button{width:auto;flex:1 1 28%;margin:0;background:#eef1f5;color:#222;font-size:13px}
+  #pilihan button.on{background:#2f6fbd;color:#fff}
   .baik{color:#1b7a3a;font-weight:bold}.buruk{color:#b00020;font-weight:bold}
-  video{width:100%;border-radius:8px;margin-top:10px;transform:scaleX(-1)}
+  video,img{width:100%;border-radius:8px;margin-top:10px}video{transform:scaleX(-1)}
+  canvas{width:100%;height:160px;border:1px dashed #99a;border-radius:8px;touch-action:none;background:#fff}
   [hidden]{display:none!important}
-  img{width:100%;border-radius:8px;margin-top:10px}
-  p{margin:6px 0;line-height:1.4}
 </style></head><body>
-<header>Uji Coba Absensi<br><small>Lokasi dan kamera (data tidak disimpan)</small></header>
+<header>Absensi (Percobaan)<br><small>Gunakan data contoh</small></header>
 
-<div class="kotak"><h3>1. Lokasi</h3>
-  <p id="status">Menunggu lokasi...</p>
-  <p id="rinci"></p>
-  <button id="ulang" type="button">Coba lagi</button>
+<div id="masuk" class="kotak"><h3>Masuk</h3>
+  <input id="kode" placeholder="Kode, contoh G01" autocapitalize="characters">
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button id="tombolMasuk" type="button">Masuk</button>
 </div>
 
-<div class="kotak"><h3>2. Foto selfi</h3>
-  <button id="buka" type="button">Buka kamera depan</button>
-  <video id="video" autoplay playsinline muted hidden></video>
-  <button id="jepret" type="button" hidden>Jepret</button>
-  <img id="lihat" alt="" hidden>
-  <p id="statusFoto">Belum ada foto.</p>
+<div id="form" hidden>
+  <div class="kotak"><h3 id="nama"></h3><div id="jabatan"></div>
+    <small>Tanggal dan jam dicatat otomatis oleh server.</small>
+    <button id="keluar" type="button" class="abu">Ganti pengguna</button></div>
+  <div class="kotak"><h3>Status kehadiran</h3><div id="pilihan"></div>
+    <textarea id="alasan" rows="2" placeholder="Alasan (wajib)" hidden></textarea></div>
+  <div class="kotak"><h3>Lokasi</h3><div id="lokasi">Menunggu lokasi...</div>
+    <button id="ulang" type="button" class="abu">Baca ulang lokasi</button></div>
+  <div class="kotak"><h3>Foto selfi</h3>
+    <button id="buka" type="button">Buka kamera depan</button>
+    <video id="video" autoplay playsinline muted hidden></video>
+    <button id="jepret" type="button" hidden>Jepret</button>
+    <img id="lihat" alt="" hidden></div>
+  <div class="kotak"><h3>Tanda tangan</h3><canvas id="ttd" width="640" height="320"></canvas>
+    <button id="hapus" type="button" class="abu">Hapus tanda tangan</button></div>
+  <div class="kotak"><button id="kirim" type="button">KIRIM ABSEN</button></div>
 </div>
+<p id="pesan" class="kotak" hidden></p>
 
 <script>
-var SEKOLAH = [[-0.2980554495048802, 100.2244032699844], [-0.2991728304612389, 100.22535303842439]];
-var RADIUS = 60, pantau = null, batas = null;
+// Tempel URL Aplikasi web Apps Script (berakhiran /exec) di antara tanda kutip
+var ALAMAT = 'TEMPEL_URL_DI_SINI';
+
+var STATUS = ['HADIR','SAKIT','IZIN','DINAS LUAR','PULANG','IZIN TERLAMBAT','WFH','PULANG CEPAT','PJJ'];
+var BOLEH_DI_LUAR = ['SAKIT','IZIN','DINAS LUAR','WFH','IZIN TERLAMBAT','PULANG CEPAT','PJJ'];
+var TITIK = [[-0.2980554495048802, 100.2244032699844], [-0.2991728304612389, 100.22535303842439]];
+var akun = null, status = '', lokasi = null, foto = '', adaTtd = false, aliran = null, pantau = null;
 
 function el(id) { return document.getElementById(id); }
-function tulis(teks, kelas) { el('status').textContent = teks; el('status').className = kelas || ''; }
+function pesan(teks, kelas) {
+  var p = el('pesan'); p.hidden = !teks; p.textContent = teks; p.className = 'kotak ' + (kelas || '');
+  if (teks) p.scrollIntoView({ block: 'nearest' });
+}
+function ambilAkun() { try { return JSON.parse(localStorage.getItem('akunAbsen')); } catch (e) { return null; } }
+function simpanAkun(a) {
+  try { a ? localStorage.setItem('akunAbsen', JSON.stringify(a)) : localStorage.removeItem('akunAbsen'); } catch (e) {}
+}
+function panggil(data) {
+  return fetch(ALAMAT, { method: 'POST', body: JSON.stringify(data) }).then(function (r) { return r.json(); });
+}
+
+function tampilForm() {
+  el('masuk').hidden = true; el('form').hidden = false;
+  el('nama').textContent = akun.nama; el('jabatan').textContent = akun.jabatan;
+  cariLokasi();
+}
+el('tombolMasuk').onclick = function () {
+  var kode = el('kode').value.trim(), pin = el('pin').value.trim(), t = this;
+  t.disabled = true; pesan('Memeriksa...');
+  panggil({ aksi: 'masuk', kode: kode, pin: pin }).then(function (h) {
+    t.disabled = false;
+    if (!h.ok) return pesan(h.pesan, 'buruk');
+    akun = { kode: kode, pin: pin, nama: h.nama, jabatan: h.jabatan };
+    simpanAkun(akun); el('pin').value = ''; pesan(''); tampilForm();
+  }).catch(function () { t.disabled = false; pesan('Tidak bisa menghubungi server. Cek internet dan alamat.', 'buruk'); });
+};
+el('keluar').onclick = function () { simpanAkun(null); location.reload(); };
+
+STATUS.forEach(function (s) {
+  var b = document.createElement('button');
+  b.type = 'button'; b.textContent = s;
+  b.onclick = function () {
+    status = s;
+    Array.prototype.forEach.call(el('pilihan').children, function (x) { x.className = x === b ? 'on' : ''; });
+    el('alasan').hidden = BOLEH_DI_LUAR.indexOf(s) < 0;   // status ini juga wajib beralasan
+  };
+  el('pilihan').appendChild(b);
+});
+
 function jarak(a, b, c, d) {
-  var R = 6371000, r = Math.PI / 180;
-  var x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
-  return 2 * R * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
+  var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+  return 2 * 6371000 * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
 }
-function berhenti() {
+function tulisLokasi(teks, kelas) { el('lokasi').textContent = teks; el('lokasi').className = kelas || ''; }
+function cariLokasi() {
   if (pantau !== null) navigator.geolocation.clearWatch(pantau);
-  pantau = null; clearTimeout(batas);
-}
-function cari() {
-  berhenti();
-  el('rinci').textContent = '';
-  if (!navigator.geolocation) { tulis('Browser ini tidak mendukung lokasi.', 'buruk'); return; }
-  tulis('Mencari lokasi...');
-  var mulai = Date.now(), dapat = false;
-  pantau = navigator.geolocation.watchPosition(function (p) {
-    dapat = true;
-    var la = p.coords.latitude, lo = p.coords.longitude, teliti = Math.round(p.coords.accuracy);
-    var j = Math.round(Math.min.apply(null, SEKOLAH.map(function (s) { return jarak(la, lo, s[0], s[1]); })));
-    if (teliti > 50) tulis('Lokasi belum akurat, tunggu sebentar...', 'buruk');
-    else if (j <= RADIUS) tulis('DI AREA SEKOLAH (' + j + ' meter)', 'baik');
-    else tulis('DI LUAR AREA SEKOLAH (' + j + ' meter)', 'buruk');
-    el('rinci').textContent = 'Titik: ' + la.toFixed(6) + ', ' + lo.toFixed(6)
-      + ' | Ketelitian: ' + teliti + ' m | Waktu baca: ' + Math.round((Date.now() - mulai) / 1000) + ' detik';
-    if (teliti <= 50) berhenti();
-  }, function (e) {
-    var pesan = { 1: 'Izin lokasi ditolak atau diblokir.',
-                  2: 'Lokasi tidak tersedia. Aktifkan GPS.',
-                  3: 'Terlalu lama. Pindah ke tempat terbuka.' };
-    berhenti();
-    tulis('GAGAL (kode ' + e.code + '): ' + pesan[e.code], 'buruk');
-    el('rinci').textContent = e.message;
+  lokasi = null; tulisLokasi('Mencari lokasi...');
+  if (!navigator.geolocation) return tulisLokasi('Browser tidak mendukung lokasi.', 'buruk');
+  var id = pantau = navigator.geolocation.watchPosition(function (p) {
+    var c = p.coords, teliti = Math.round(c.accuracy);
+    if (teliti > 50) return tulisLokasi('Lokasi belum akurat (' + teliti + ' m), tunggu...', 'buruk');
+    var j = Math.round(Math.min.apply(null, TITIK.map(function (t) { return jarak(c.latitude, c.longitude, t[0], t[1]); })));
+    lokasi = { lat: c.latitude, lng: c.longitude, waktu: Date.now() };
+    tulisLokasi((j <= 60 ? 'Di area sekolah (' : 'Di luar area sekolah (') + j + ' meter, ketelitian ' + teliti + ' m)', j <= 60 ? 'baik' : 'buruk');
+    navigator.geolocation.clearWatch(id);
+  }, function () {
+    tulisLokasi('Lokasi gagal dibaca. Aktifkan GPS dan izin lokasi.', 'buruk');
   }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
-  batas = setTimeout(function () {
-    berhenti();
-    if (!dapat) tulis('GAGAL: tidak ada jawaban lokasi. Cek izin lokasi lalu coba lagi.', 'buruk');
-  }, 40000);
 }
-el('ulang').onclick = cari;
-var aliran = null;
-function tulisFoto(teks, kelas) { el('statusFoto').textContent = teks; el('statusFoto').className = kelas || ''; }
+el('ulang').onclick = cariLokasi;
+
 function tutupKamera() {
   if (aliran) aliran.getTracks().forEach(function (t) { t.stop(); });
-  aliran = null;
-  el('video').hidden = true; el('jepret').hidden = true; el('buka').hidden = false;
+  aliran = null; el('video').hidden = true; el('jepret').hidden = true; el('buka').hidden = false;
 }
 el('buka').onclick = function () {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    tulisFoto('GAGAL: browser ini tidak mendukung kamera langsung.', 'buruk'); return;
-  }
-  tulisFoto('Membuka kamera...');
   navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }).then(function (a) {
-    aliran = a;
-    el('video').srcObject = a;
+    aliran = a; el('video').srcObject = a; foto = ''; el('lihat').hidden = true;
     el('video').hidden = false; el('jepret').hidden = false; el('buka').hidden = true;
-    el('lihat').hidden = true;
-    tulisFoto('Arahkan wajah, lalu tekan Jepret.');
-  }).catch(function (e) {
-    tulisFoto('GAGAL membuka kamera: ' + e.name + ' - ' + e.message, 'buruk');
-  });
+  }).catch(function (e) { pesan('Kamera gagal dibuka: ' + e.name, 'buruk'); });
 };
 el('jepret').onclick = function () {
   var v = el('video');
-  if (!v.videoWidth) { tulisFoto('Kamera belum siap, tunggu sebentar.', 'buruk'); return; }
+  if (!v.videoWidth) return;
   var k = document.createElement('canvas');
   k.width = Math.min(640, v.videoWidth);
   k.height = Math.round(v.videoHeight * k.width / v.videoWidth);
   k.getContext('2d').drawImage(v, 0, 0, k.width, k.height);
-  el('lihat').src = k.toDataURL('image/jpeg', 0.8);
-  el('lihat').hidden = false;
-  tutupKamera();
-  el('buka').textContent = 'Ulangi foto';
-  tulisFoto('Foto berhasil diambil.', 'baik');
+  foto = k.toDataURL('image/jpeg', 0.8);
+  el('lihat').src = foto; el('lihat').hidden = false; tutupKamera(); el('buka').textContent = 'Ulangi foto';
 };
-cari();
+
+var kanvas = el('ttd'), g = kanvas.getContext('2d'), gores = false;
+g.lineWidth = 4; g.lineCap = 'round';
+function titik(e) {
+  var r = kanvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * kanvas.width / r.width, (e.clientY - r.top) * kanvas.height / r.height];
+}
+kanvas.onpointerdown = function (e) { gores = true; kanvas.setPointerCapture(e.pointerId); var t = titik(e); g.beginPath(); g.moveTo(t[0], t[1]); };
+kanvas.onpointermove = function (e) { if (!gores) return; var t = titik(e); g.lineTo(t[0], t[1]); g.stroke(); adaTtd = true; };
+kanvas.onpointerup = kanvas.onpointercancel = function () { gores = false; };
+function hapusTtd() { g.clearRect(0, 0, kanvas.width, kanvas.height); adaTtd = false; }
+el('hapus').onclick = hapusTtd;
+
+el('kirim').onclick = function () {
+  var tombol = this, alasan = el('alasan').value.trim(), luar = BOLEH_DI_LUAR.indexOf(status) >= 0;
+  if (!status) return pesan('Pilih status kehadiran.', 'buruk');
+  if (luar && !alasan) return pesan('Alasan wajib diisi.', 'buruk');
+  if (!luar && (!lokasi || Date.now() - lokasi.waktu > 120000)) {
+    cariLokasi(); return pesan('Lokasi dibaca ulang. Tunggu hasilnya, lalu tekan Kirim lagi.', 'buruk');
+  }
+  if (!foto) return pesan('Ambil foto selfi dulu.', 'buruk');
+  if (!adaTtd) return pesan('Tanda tangan belum diisi.', 'buruk');
+  tombol.disabled = true; pesan('Mengirim...');
+  panggil({ aksi: 'kirim', kode: akun.kode, pin: akun.pin, status: status, alasan: alasan,
+            lat: lokasi ? lokasi.lat : 0, lng: lokasi ? lokasi.lng : 0,
+            foto: foto, ttd: kanvas.toDataURL('image/png') }).then(function (h) {
+    tombol.disabled = false;
+    pesan(h.ok ? 'BERHASIL: ' + h.pesan : h.pesan, h.ok ? 'baik' : 'buruk');
+    if (!h.ok) return;
+    foto = ''; status = ''; el('lihat').hidden = true; el('alasan').value = ''; el('alasan').hidden = true;
+    el('buka').textContent = 'Buka kamera depan'; hapusTtd();
+    Array.prototype.forEach.call(el('pilihan').children, function (x) { x.className = ''; });
+  }).catch(function () {
+    tombol.disabled = false;
+    pesan('Koneksi terputus. Cek dulu di spreadsheet sebelum mengirim lagi.', 'buruk');
+  });
+};
+
+akun = ambilAkun();
+if (akun) tampilForm();
 </script></body></html>
