@@ -1,0 +1,114 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Uji Absensi</title>
+<style>
+  body{font-family:Arial,sans-serif;margin:0;background:#f2f4f7;color:#222}
+  header{background:#1F4E78;color:#fff;padding:16px;font-size:18px;font-weight:bold}
+  .kotak{background:#fff;margin:12px;padding:14px;border-radius:10px}
+  h3{margin:0 0 8px;font-size:15px}
+  button,.tombol{display:block;box-sizing:border-box;width:100%;padding:13px;border:0;border-radius:8px;background:#2f6fbd;color:#fff;font-size:15px;text-align:center;margin-top:10px}
+  .baik{color:#1b7a3a;font-weight:bold}.buruk{color:#b00020;font-weight:bold}
+  video{width:100%;border-radius:8px;margin-top:10px;transform:scaleX(-1)}
+  [hidden]{display:none!important}
+  img{width:100%;border-radius:8px;margin-top:10px}
+  p{margin:6px 0;line-height:1.4}
+</style></head><body>
+<header>Uji Coba Absensi<br><small>Lokasi dan kamera (data tidak disimpan)</small></header>
+
+<div class="kotak"><h3>1. Lokasi</h3>
+  <p id="status">Menunggu lokasi...</p>
+  <p id="rinci"></p>
+  <button id="ulang" type="button">Coba lagi</button>
+</div>
+
+<div class="kotak"><h3>2. Foto selfi</h3>
+  <button id="buka" type="button">Buka kamera depan</button>
+  <video id="video" autoplay playsinline muted hidden></video>
+  <button id="jepret" type="button" hidden>Jepret</button>
+  <img id="lihat" alt="" hidden>
+  <p id="statusFoto">Belum ada foto.</p>
+</div>
+
+<script>
+var SEKOLAH = [[-0.2980554495048802, 100.2244032699844], [-0.2991728304612389, 100.22535303842439]];
+var RADIUS = 60, pantau = null, batas = null;
+
+function el(id) { return document.getElementById(id); }
+function tulis(teks, kelas) { el('status').textContent = teks; el('status').className = kelas || ''; }
+function jarak(a, b, c, d) {
+  var R = 6371000, r = Math.PI / 180;
+  var x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+  return 2 * R * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
+}
+function berhenti() {
+  if (pantau !== null) navigator.geolocation.clearWatch(pantau);
+  pantau = null; clearTimeout(batas);
+}
+function cari() {
+  berhenti();
+  el('rinci').textContent = '';
+  if (!navigator.geolocation) { tulis('Browser ini tidak mendukung lokasi.', 'buruk'); return; }
+  tulis('Mencari lokasi...');
+  var mulai = Date.now(), dapat = false;
+  pantau = navigator.geolocation.watchPosition(function (p) {
+    dapat = true;
+    var la = p.coords.latitude, lo = p.coords.longitude, teliti = Math.round(p.coords.accuracy);
+    var j = Math.round(Math.min.apply(null, SEKOLAH.map(function (s) { return jarak(la, lo, s[0], s[1]); })));
+    if (teliti > 50) tulis('Lokasi belum akurat, tunggu sebentar...', 'buruk');
+    else if (j <= RADIUS) tulis('DI AREA SEKOLAH (' + j + ' meter)', 'baik');
+    else tulis('DI LUAR AREA SEKOLAH (' + j + ' meter)', 'buruk');
+    el('rinci').textContent = 'Titik: ' + la.toFixed(6) + ', ' + lo.toFixed(6)
+      + ' | Ketelitian: ' + teliti + ' m | Waktu baca: ' + Math.round((Date.now() - mulai) / 1000) + ' detik';
+    if (teliti <= 50) berhenti();
+  }, function (e) {
+    var pesan = { 1: 'Izin lokasi ditolak atau diblokir.',
+                  2: 'Lokasi tidak tersedia. Aktifkan GPS.',
+                  3: 'Terlalu lama. Pindah ke tempat terbuka.' };
+    berhenti();
+    tulis('GAGAL (kode ' + e.code + '): ' + pesan[e.code], 'buruk');
+    el('rinci').textContent = e.message;
+  }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+  batas = setTimeout(function () {
+    berhenti();
+    if (!dapat) tulis('GAGAL: tidak ada jawaban lokasi. Cek izin lokasi lalu coba lagi.', 'buruk');
+  }, 40000);
+}
+el('ulang').onclick = cari;
+var aliran = null;
+function tulisFoto(teks, kelas) { el('statusFoto').textContent = teks; el('statusFoto').className = kelas || ''; }
+function tutupKamera() {
+  if (aliran) aliran.getTracks().forEach(function (t) { t.stop(); });
+  aliran = null;
+  el('video').hidden = true; el('jepret').hidden = true; el('buka').hidden = false;
+}
+el('buka').onclick = function () {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    tulisFoto('GAGAL: browser ini tidak mendukung kamera langsung.', 'buruk'); return;
+  }
+  tulisFoto('Membuka kamera...');
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }).then(function (a) {
+    aliran = a;
+    el('video').srcObject = a;
+    el('video').hidden = false; el('jepret').hidden = false; el('buka').hidden = true;
+    el('lihat').hidden = true;
+    tulisFoto('Arahkan wajah, lalu tekan Jepret.');
+  }).catch(function (e) {
+    tulisFoto('GAGAL membuka kamera: ' + e.name + ' - ' + e.message, 'buruk');
+  });
+};
+el('jepret').onclick = function () {
+  var v = el('video');
+  if (!v.videoWidth) { tulisFoto('Kamera belum siap, tunggu sebentar.', 'buruk'); return; }
+  var k = document.createElement('canvas');
+  k.width = Math.min(640, v.videoWidth);
+  k.height = Math.round(v.videoHeight * k.width / v.videoWidth);
+  k.getContext('2d').drawImage(v, 0, 0, k.width, k.height);
+  el('lihat').src = k.toDataURL('image/jpeg', 0.8);
+  el('lihat').hidden = false;
+  tutupKamera();
+  el('buka').textContent = 'Ulangi foto';
+  tulisFoto('Foto berhasil diambil.', 'baik');
+};
+cari();
+</script></body></html>
